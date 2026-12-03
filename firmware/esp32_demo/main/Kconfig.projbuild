@@ -1,0 +1,5 @@
+menu "Mosquito classifier"
+    config MOSQUITO_LIVE_MIC
+        bool "Enable live INMP441 capture after the two model self-tests"
+        default n
+endmenu

@@ -1,0 +1,34 @@
+{
+  "runtime": "Windows native firmware DSP + TensorFlow Lite INT8",
+  "input": "WAV replay as 16 kHz INMP441-style 24-bit words",
+  "model_sha256": "be67c8e270e33d4e0ad7f40b8ea77ca629e02bb8aea6ac9670186c8b8a804fec",
+  "test_count": 1357,
+  "accuracy": 0.9152542372881356,
+  "confusion_matrix": [
+    [
+      267,
+      28
+    ],
+    [
+      87,
+      975
+    ]
+  ],
+  "agreement_with_direct_wav_pipeline": 1.0,
+  "first_examples": [
+    {
+      "file": "110.wav",
+      "actual": "mosquito",
+      "prediction": "mosquito",
+      "score": 0.5625,
+      "int8": 16
+    },
+    {
+      "file": "111.wav",
+      "actual": "mosquito",
+      "prediction": "mosquito",
+      "score": 0.89453125,
+      "int8": 101
+    }
+  ]
+}

@@ -1,26 +1,104 @@
 # Edge-AI Mosquito Call Classifier
 
-A low-cost edge-AI prototype for detecting mosquito flight-tone events from short audio windows. The initial implementation uses the public HumBugDB audio dataset, then evaluates how resampling affects classification performance before preparing an ESP32/TFLite Micro deployment.
+Акустический классификатор для двух классов, **Mosquito** и **Background**. В комплекте обученные модели, настольный симулятор цифрового входа INMP441, исходники ESP32 и конфигурация Wokwi.
 
-> **Current status (23 November 2026):** Dataset inspection and metadata analysis have been completed. A total of 9,295 WAV files were inventoried, including 6,795 mosquito recordings, 1,900 background recordings, and 600 recordings excluded from binary classification. A train/validation/test split containing 8,695 labelled examples was generated (6,058 training, 1,280 validation, and 1,357 test examples).
+[Репозиторий проекта на GitHub](https://github.com/5c865djmfn-dot/Edge-AI-Mosquito-Classifier1)
 
-Feature extraction, CNN training, model evaluation, and ESP32 deployment have not been verified as completed. The research target of more than 90% classification accuracy remains unverified. No model accuracy, inference latency, RAM, or flash performance claims are made.
+## Что получилось
 
-## Research question
+На 1 357 отложенных клипах лучший результат показала модель **4 кГц INT8**. Она обнаружила 975 из 1 062 клипов с комаром. Из 295 фоновых записей 28 приняли за комара.
 
-**What audio sampling rate / compression setting can maintain more than 90% classification accuracy while remaining feasible for an ESP32-class device?**
+| Частота | Accuracy float32 | Accuracy INT8 | F1 INT8 |
+|---|---:|---:|---:|
+| 8 кГц | 90,13% | 90,35% | 93,58% |
+| 4 кГц | 91,53% | 91,53% | 94,43% |
+| 2 кГц | 88,73% | 88,73% | 92,56% |
 
-For a fair experiment, all sampling-rate variants must be generated from the same source clips and evaluated with the same train/validation/test split. The test split must not be used during training or model selection.
+Размер каждой INT8-модели составляет 10 416 байт. Для 4 кГц требуется вдвое меньше аудиоотсчётов за секунду, чем для 8 кГц. Эти показатели относятся к использованному разбиению HumBugDB.
 
-## Planned pipeline
+## Как устроен эксперимент
 
-1. Audio data: HumBugDB mosquito recordings and matched background recordings.
-2. Preprocessing: mono PCM audio, fixed-length windows, resampling variants (initial targets: 8 kHz, 4 kHz, 2 kHz; revise only after inspecting the original audio sample rates).
-3. Model: compact CNN / audio impulse in Edge Impulse.
-4. Deployment: export an embedded C++ library or TensorFlow Lite Micro model, then assess feasibility for ESP32.
-5. Demonstration: Wokwi software-in-the-loop simulation if physical ESP32 + INMP441 hardware is unavailable.
+В manifest 8 695 клипов: 6 058 для обучения, 1 280 для валидации и 1 357 для теста. Проверено отсутствие совпадающих `source_name` между выборками. Для всех трёх вариантов использована центральная секунда WAV, периодическое окно Hann 32 мс с шагом 16 мс и 32 mel-полосы. Частотный диапазон mel подстраивается под частоту дискретизации.
 
-## Dataset
+Модель содержит три свёрточных слоя. Параметры нормализации и калибровки INT8 получены на train, эпоха выбрана по val loss. Тестовые клипы использованы для измерения метрик. Порог для класса Mosquito равен 0,5.
+
+## Запуск на Windows
+
+Скрипты используют существующий Python из `.venv` в папке датасета. В PowerShell из папки распакованного проекта:
+
+```powershell
+.\simulate.ps1
+.\simulate.ps1 -AllTest
+.\demo.ps1
+```
+
+`simulate.ps1` имитирует цифровой выход INMP441 с помощью WAV. C++ из прошивки выполняет FIR 16 → 4 кГц и log-mel, затем TensorFlow Lite на Windows запускает обученную INT8-модель. По умолчанию показываются два тестовых клипа, по одному на класс. `-AllTest` прогоняет всю отложенную выборку. Если датасет лежит в другом месте, укажи `-DatasetRoot`. `demo.ps1` запускает исходную предобработку WAV напрямую, также можно передать `-Wav "C:\путь\запись.wav"`.
+
+Симуляция проверяет программный тракт от имитируемых отсчётов до предсказания. Тайминги I²S, ресурсы ESP32 и электрические характеристики INMP441 требуют отдельной проверки.
+
+На всех **1 357 тестовых клипах** симуляция дала **91,53% accuracy** и те же классы, что и прямой запуск по WAV. Матрица симуляции в порядке Background, Mosquito: `[[267, 28], [87, 975]]`. Строки показывают фактические классы, столбцы показывают предсказанные. [Полный журнал запуска](results/simulation_report.json)
+
+## ESP32 и Wokwi
+
+В `firmware/esp32_demo` есть проект ESP-IDF с двумя режимами. По умолчанию модель классифицирует два заранее вычисленных входа из отложенных WAV. Режим живого звука включается настройкой `sdkconfig.live`: он читает окно INMP441 при 16 кГц и вычисляет признаки на плате. Между окнами есть пауза на обработку и стабилизацию микрофона.
+
+Для Wokwi нужен результат сборки ESP-IDF. Из ESP-IDF 5.5 PowerShell в `firmware/esp32_demo`:
+
+```powershell
+idf.py set-target esp32
+idf.py build
+```
+
+Далее открой эту папку в Wokwi for VS Code. Конфигурация использует `build/flasher_args.json` и `build/mosquito_demo.elf`. Прошивка собрана и проверена в браузерном Wokwi. Готовый [mosquito-wokwi.bin](simulation/mosquito-wokwi.bin) можно загрузить через `F1 → Upload Firmware and Start Simulation`. См. [вывод Serial Monitor](simulation/wokwi-serial.txt). [Документация Wokwi для ESP-IDF](https://docs.wokwi.com/vscode/esp-idf)
+
+Подключение INMP441 к ESP32 DevKit при выключенном питании:
+
+| INMP441 | ESP32 |
+|---|---|
+| VDD | 3V3 |
+| GND, L/R | GND |
+| SCK | GPIO26 |
+| WS | GPIO25 |
+| SD | GPIO33 |
+
+Команды сборки и прошивки живого режима приведены в [Инструкции по прошивке](docs/ПРОЕКТ.txt). Предыдущий проект [Wokwi](https://wokwi.com/projects/481424737108909057) использует шесть синтетических оценок для показа пороговой логики.
+
+## Файлы
+
+| Путь | Назначение |
+|---|---|
+| `results/experiment/4000hz/` | Модель для показа, модель Keras и метрики |
+| `results/experiment/2000hz/`, `results/experiment/8000hz/` | Модели и метрики частотного сравнения |
+| `src/train_mosquito.py` | Обучение с `--rate 2000\|4000\|8000`, оценка, экспорт INT8 |
+| `src/simulate_esp32.py` | Симуляция цифрового аудиовхода на WAV |
+| `firmware/esp32_demo/` | Прошивка, Wokwi и исполняемый файл настольного DSP |
+| `results/simulation_report.json` | Измерения программной симуляции |
+| `results/confusion_matrix.png`, `results/training_history.png` | Графики модели 4 кГц |
+
+Для повторного обучения из корня комплекта:
+
+```powershell
+$repo = "$env:USERPROFILE\Documents\Edge-AI-Mosquito-Classifier"
+& "$repo\.venv\Scripts\python.exe" .\src/train_mosquito.py --root $repo --rate 4000 --out .\repeat-4khz
+```
+
+## Проверка от 3 декабря 2026
+
+- Повторно запущена симуляция Windows из исходной папки проекта. На 1 357 клипах точность 91,53%, совпадение классов с прямым запуском 100%.
+- Проверен оригинальный проект Wokwi. Его Serial Monitor показал все шесть синтетических сценариев.
+- ESP-IDF-версия с обученной CNN печатает `MOSQUITO_SELF_TEST_PASS` только если оба тестовых входа классифицированы правильно. Исходная сборка Xtensa GCC 14.2.0_20241119 на этом Windows возвращала WinError 623 ещё при запуске. У её EXE отсутствует таблица перемещения адресов, что согласуется с сообщением загрузчика. Официальный Xtensa GCC 14.4.0_20261030 содержит эту таблицу и запускается в той же среде.
+
+ESP-IDF 5.5.1 собрал прошивку после исправления пути к заголовку схемы TensorFlow Lite Micro. Для этой сборки ESP-IDF принял новый компилятор с предупреждением о версии при `IDF_MAINTAINER=1`.
+
+Wokwi вывел `MOSQUITO_SELF_TEST_PASS`. Значения INT8 совпали с эталоном Windows на обоих входах — −120 для фона и 16 для комара. Интерпретатор использовал 7 596 байт тензорной арены. Этот результат получен на двух готовых log-mel входах из отложенных WAV. Конфигурация с живым входом INMP441 также успешно собрана в firmware/esp32_demo/build-live. Проверка захвата звука на физической плате остаётся отдельным шагом.
+
+## Данные и материалы защиты
+
+Датасет: Kiskin et al. (2021), *HumBugDB: a large-scale acoustic mosquito dataset*, CC BY 4.0. Исходные WAV и метаданные находятся в `data/raw/` проекта. [HumBugDB на Zenodo](https://doi.org/10.5281/zenodo.4904800)
+
+[Презентация PowerPoint с заметками для выступления](docs/Mosquito-Classifier-Final-Defense.pptx)
+
+## Источники и подготовка данных
 
 The primary candidate is **HumBugDB** (Kiskin et al.). It contains about 20 hours of labelled mosquito audio and 15 hours of corresponding background noise; species metadata is available for many mosquito recordings. The published dataset archive is split across four ZIP files (about 4.1 GB total) plus a metadata CSV. The dataset is licensed CC BY 4.0; provide attribution when reusing it.
 
@@ -30,90 +108,10 @@ The primary candidate is **HumBugDB** (Kiskin et al.). It contains about 20 hour
 
 Do not commit the raw dataset to this GitHub repository. Store it locally under `data/raw/` and cite the dataset in your documentation.
 
-## Repository structure
+[Первичная настройка датасета](START_HERE_RU.md) · [План эксперимента](docs/EXPERIMENT_PLAN.md)
 
-```text
-Edge-AI-Mosquito-Classifier/
-├── README.md
-├── START_HERE_RU.md
-├── requirements.txt
-├── .gitignore
-├── src/
-│   └── inspect_audio.py
-├── data/
-│   └── raw/
-│       ├── audio/       # extracted WAV files (not committed)
-│       └── metadata/    # CSV metadata (not committed)
-├── results/             # generated reports and plots
-├── firmware/            # ESP32 / TFLite Micro code
-├── simulation/          # Wokwi project files
-└── docs/                # proposal, experiment notes, final analysis
-```
+Инвентаризация охватила 9 295 WAV. Из них 600 исключены из бинарной классификации.
 
-## Setup (Windows PowerShell)
+## Исходное видео проекта
 
-Install Python 3.11 (64-bit), Git for Windows, and optionally Visual Studio Code.
-
-```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-```
-
-If PowerShell blocks virtual-environment activation, run this once in the current terminal:
-
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\.venv\Scripts\Activate.ps1
-```
-
-## Inspect the downloaded audio
-
-After extracting the dataset WAV files into `data/raw/audio/` and placing the metadata CSV in `data/raw/metadata/`, run:
-
-```powershell
-python src/inspect_audio.py --audio-dir data/raw/audio --output results/audio_inventory.csv
-```
-
-The script reports the WAV file count, sample-rate distribution, channels, duration, and relative paths. This inspection is required before choosing valid downsampling rates.
-
-## Hardware and simulation note
-
-The intended physical sensor is an INMP441 I2S microphone connected to an ESP32. If hardware is unavailable, Wokwi can be used for a **software-in-the-loop demonstration** of the ESP32 application. Do not describe a simulated or mocked microphone input as a physical INMP441 measurement. Wokwi's current ESP32 peripheral support lists I2S as partial for the original ESP32 and not supported for several ESP32 variants; verify the selected board before claiming live I2S microphone simulation.
-
-## Evidence to collect
-
-- Dataset citation and licence attribution.
-- WAV inventory and class counts.
-- Identical test-set accuracy, precision, recall, F1, and confusion matrix for each sampling condition.
-- Model file size and estimated/observed RAM, flash, and inference latency for the chosen ESP32 target.
-- Video showing the software demonstration and clearly stating whether hardware is physical or simulated.
-
-## Dataset citation
-
-Kiskin, I. et al. (2021). *HumBugDB: a large-scale acoustic mosquito dataset*. Zenodo. https://doi.org/10.5281/zenodo.4904800. Dataset licence: CC BY 4.0.
- 
-
-## Wokwi ESP32 Demonstration
-
-**Live simulation:** https://wokwi.com/projects/481424737108909057
-
-The ESP32 simulation was successfully executed on 23 November 2026.
-
-The firmware processes six synthetic test scores and uses a threshold of 0.65 to classify them as MOSQUITO DETECTED or BACKGROUND.
-
-The Serial Monitor confirms that the classification logic runs repeatedly.
-
-**Limitation:** This demonstration does not use a real INMP441 microphone or a trained CNN. It validates the ESP32 application logic only.
-
-
-## Video Demonstration
-
-**Final project video (2–5 minutes):**
-
-https://drive.google.com/file/d/1gsPw8XQDeJPJlzsQhw8s4UCdLEWOWsf5/view?usp=sharing
-
-The video demonstrates the dataset preparation results and the ESP32 decision-logic simulation in Wokwi.
-
-The simulation uses synthetic test scores. It does not demonstrate a trained CNN or physical microphone input.
+Видео показывает подготовку датасета и пороговую логику на синтетических оценках. [Видео демонстрации](https://drive.google.com/file/d/1gsPw8XQDeJPJlzsQhw8s4UCdLEWOWsf5/view?usp=sharing)

@@ -1,0 +1,11 @@
+Wokwi ESP32 Serial Monitor — 2026-12-03
+Project: https://wokwi.com/projects/481424737108909057
+Firmware: mosquito-wokwi.bin (uploaded temporarily for this simulation)
+
+Held-out, precomputed log-mel feature vectors | arena used=7596 bytes
+actual=background predicted=background score=0.0312 q=-120 desktop_q=-120 invoke_us=500359
+actual=mosquito predicted=mosquito score=0.5625 q=16 desktop_q=16 invoke_us=500500
+MOSQUITO_SELF_TEST_PASS
+
+The timer values are from virtual hardware. This run uses two feature vectors
+from held-out WAV recordings. Physical microphone capture requires a board test.

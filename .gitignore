@@ -17,3 +17,11 @@ data/processed/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# ESP-IDF build artifacts
+/firmware/esp32_demo/build/
+/firmware/esp32_demo/build-live/
+/firmware/esp32_demo/managed_components/
+/firmware/esp32_demo/sdkconfig
+/firmware/esp32_demo/sdkconfig.old
+/firmware/esp32_demo/sdkconfig.live.generated*
